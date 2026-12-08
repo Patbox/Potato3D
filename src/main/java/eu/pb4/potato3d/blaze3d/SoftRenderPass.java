@@ -9,7 +9,6 @@ import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.pipeline.*;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
-import com.mojang.renderpearl.api.vertex.VertexFormat;
 import com.mojang.renderpearl.backend.api.BackendRenderPipeline;
 import com.mojang.renderpearl.backend.api.RenderPassBackend;
 import com.mojang.renderpearl.util.TextureViewAndSampler;
@@ -75,7 +74,7 @@ public class SoftRenderPass implements RenderPassBackend {
     private int normalOffset;
     private int lineWidthOffset;
     private boolean isGlint;
-    private Map<String, BindGroupLayout.UniformDescription> boundUniforms = new HashMap<>();
+    private Map<String, CompiledRenderPipeline.CreateInfo.Uniform> boundUniforms = new HashMap<>();
     private DrawCall drawCall = this::executeDraw;
     private ByteBuffer constants;
 
@@ -132,6 +131,11 @@ public class SoftRenderPass implements RenderPassBackend {
         colors[out].set(colors[a]);
         normals[out].set(normals[a]);
         lineWidth[out] = lineWidth[a];
+    }
+
+    @Override
+    public void nextSubpass() {
+
     }
 
     @Override
@@ -262,6 +266,12 @@ public class SoftRenderPass implements RenderPassBackend {
     }
 
     @Override
+    public void setViewport(int x, int y, int width, int height) {
+        // Todo
+        System.currentTimeMillis();
+    }
+
+    @Override
     public void setPipeline(BackendRenderPipeline pipeline_) {
         var pipeline = (SoftRenderPipeline) pipeline_;
         this.pipeline = pipeline;
@@ -324,8 +334,10 @@ public class SoftRenderPass implements RenderPassBackend {
             this.drawCall = this::drawAnimateSpriteBlit;
         } else if (pipeline.name().equals("minecraft:pipeline/lightmap")) {
             this.drawCall = this::executeLightmapDraw;
-        } else if (pipeline.name().equals("minecraft:pipeline/vignette")) {
+        } else if (pipeline.name().equals("minecraft:pipeline/gui_vignette")) {
             this.drawCall = this::executeNoOpDraw;
+        } else if (pipeline.name().contains("terrain")) {
+            this.drawCall = this::executeNoOpDraw;// this::executeTerrainDraw;
         } else {
             this.drawCall = this::executeDraw;
         }
@@ -352,11 +364,11 @@ public class SoftRenderPass implements RenderPassBackend {
         var min = projMat.transformProject(new Vector3f(0)).mul(halfWidth, halfHeight, 1).add(halfWidth, halfHeight, 0);
         var max = projMat.transformProject(new Vector3f(1)).mul(halfWidth, halfHeight, 1).add(halfWidth, halfHeight, 0);
 
-        int minX = (int) Mth.clamp(min.x, 0, halfWidth * 2 - 1);
-        int minY = (int) Mth.clamp(min.y, 0, halfHeight * 2 - 1);
+        int minX = (int) Math.clamp(min.x, 0, halfWidth * 2 - 1);
+        int minY = (int) Math.clamp(min.y, 0, halfHeight * 2 - 1);
 
-        int maxX = (int) Mth.clamp(max.x, 0, halfWidth * 2 - 1);
-        int maxY = (int) Mth.clamp(max.y, 0, halfHeight * 2 - 1);
+        int maxX = (int) Math.clamp(max.x, 0, halfWidth * 2 - 1);
+        int maxY = (int) Math.clamp(max.y, 0, halfHeight * 2 - 1);
 
         var lengthX = (maxX - minX);
         var lengthY = (maxY - minY);
@@ -474,9 +486,9 @@ public class SoftRenderPass implements RenderPassBackend {
                 color = color.lerp(tmp, BrightnessFactor);
 
                 output.setRGBA(0, x, y, RGBA.colorFromFloatRGBA(
-                        Mth.clamp(color.x, 0, 1),
-                        Mth.clamp(color.y, 0, 1),
-                        Mth.clamp(color.z, 0, 1),
+                        Math.clamp(color.x, 0, 1),
+                        Math.clamp(color.y, 0, 1),
+                        Math.clamp(color.z, 0, 1),
                         1
                 ));
             }
@@ -487,10 +499,6 @@ public class SoftRenderPass implements RenderPassBackend {
     }
 
     private void executeDraw(ByteBuffer vertexBuffer, @Nullable ByteBuffer indexBuffer, int baseVertex, int firstIndex, int drawCount, @Nullable IndexType indexType, int instanceCount, Map<String, Std140Reader> uniforms) {
-        if (this.pipeline.name().equals("minecraft:pipeline/item_cutout")) {
-            //System.currentTimeMillis();
-        }
-
         var projMat = new Matrix4f();
         var modelViewMat = new Matrix4f();
         var colorModulator = new Vector4f(1, 1, 1, 1);
@@ -836,8 +844,8 @@ public class SoftRenderPass implements RenderPassBackend {
         }
 
         if (uv2Offset != -1) {
-            var u = Mth.clamp(MemoryUtil.memGetShort(vertexBuffer, pos + uv2Offset) / 256f + 0.5f / 16f, 0.5f / 16f, 15.5f / 16f);
-            var v = Mth.clamp(MemoryUtil.memGetShort(vertexBuffer, pos + uv2Offset + 2) / 256f + 0.5f / 16f, 0.5f / 16f, 15.5f / 16f);
+            var u = Math.clamp(MemoryUtil.memGetShort(vertexBuffer, pos + uv2Offset) / 256f + 0.5f / 16f, 0.5f / 16f, 15.5f / 16f);
+            var v = Math.clamp(MemoryUtil.memGetShort(vertexBuffer, pos + uv2Offset + 2) / 256f + 0.5f / 16f, 0.5f / 16f, 15.5f / 16f);
 
             var color = sampler2.sample(0, 0, u, v, 0, 0);
             colors[a].mul(RGBA.redFloat(color), RGBA.greenFloat(color), RGBA.blueFloat(color), RGBA.alphaFloat(color));
@@ -1096,7 +1104,7 @@ public class SoftRenderPass implements RenderPassBackend {
 
                 var dist = Mth.sqrt(distFrom0 - r * r);
 
-                var delta = Mth.clamp(dist / length, 0, 1);
+                var delta = Math.clamp(dist / length, 0, 1);
 
                 var z = Mth.lerp(delta, vec0.z, vec1.z);
 

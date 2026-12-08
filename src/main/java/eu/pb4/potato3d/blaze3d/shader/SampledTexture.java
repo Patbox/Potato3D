@@ -20,7 +20,7 @@ public record SampledTexture(SoftTextureView texture, SoftSampler sampler) imple
                 x = width + x;
             }
         } else {
-            x = Mth.clamp(x, 0, width - 1);
+            x = Math.clamp(x, 0, width - 1);
         }
 
         if (sampler.getAddressModeV() == AddressMode.REPEAT) {
@@ -29,7 +29,7 @@ public record SampledTexture(SoftTextureView texture, SoftSampler sampler) imple
                 y = height + y;
             }
         } else {
-            y = Mth.clamp(y, 0, height - 1);
+            y = Math.clamp(y, 0, height - 1);
         }
 
         return texture.texture().getRGBA(layer, texture.baseMipLevel() + mip, x, y);
@@ -39,8 +39,8 @@ public record SampledTexture(SoftTextureView texture, SoftSampler sampler) imple
         var width = texture.texture().getWidth(texture.baseMipLevel());
         var height = texture.texture().getHeight(texture.baseMipLevel());
 
-        var x = Mth.clamp(u, 0, width - 1);
-        var y = Mth.clamp(v, 0, height - 1);
+        var x = Math.clamp(u, 0, width - 1);
+        var y = Math.clamp(v, 0, height - 1);
 
         return texture.texture().getRGBA(layer, texture.baseMipLevel() + mip, x, y);
     }

@@ -35,7 +35,7 @@ public class SoftBackend implements GpuBackend {
     }
 
     @Override
-    public GpuDevice createDevice(GpuDebugOptions debugOptions) throws BackendCreationException {
-        return new FrontendGpuDevice(new SoftDevice(debugOptions));
+    public GpuDevice createDevice(String applicationName, int applicationVersion, GpuDebugOptions debugOptions) throws BackendCreationException {
+        return new FrontendGpuDevice(new SoftDevice(debugOptions), debugOptions);
     }
 }

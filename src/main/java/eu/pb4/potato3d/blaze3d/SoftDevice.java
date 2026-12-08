@@ -5,7 +5,8 @@ import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.commands.GpuQueryPool;
 import com.mojang.renderpearl.api.device.*;
-import com.mojang.renderpearl.api.pipeline.BindGroupLayout;
+import com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline;
+import com.mojang.renderpearl.api.pipeline.ShaderType;
 import com.mojang.renderpearl.api.textures.*;
 import com.mojang.renderpearl.backend.api.BackendRenderPipeline;
 import com.mojang.renderpearl.backend.api.CommandEncoderBackend;
@@ -13,7 +14,6 @@ import com.mojang.renderpearl.backend.api.GpuDeviceBackend;
 import com.mojang.renderpearl.backend.api.GpuSurfaceBackend;
 import eu.pb4.potato3d.Potato3D;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
-import net.minecraft.client.renderer.RenderPipelines;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.sdl.*;
 
@@ -23,14 +23,13 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 public class SoftDevice implements GpuDeviceBackend {
     private static final DeviceInfo DEVICE_INFO = new DeviceInfo("Software Renderer", "Tiny Potato",
             Potato3D.MOD_VERSION,
             SoftRenderPass.USE_ZERO_TO_ONE_Z, Potato3D.MOD_NAME, 0.1f,
-            new DeviceLimits(1, 1, Short.MAX_VALUE, Integer.MAX_VALUE, 1, 1, 1),
-            new DeviceFeatures(false, false, false, false, false, false, false, true), Set.of(),
+            new DeviceLimits(1, 1, Short.MAX_VALUE, Integer.MAX_VALUE, 1, 1, 1 << 17),
+            new DeviceFeatures(false, false, false, false, false, false, false, false, true), Set.of(),
             new HintsAndWorkarounds(false, false, false, false),
             DeviceType.CPU
     );
@@ -43,7 +42,7 @@ public class SoftDevice implements GpuDeviceBackend {
     }
 
     @Override
-    public GpuSurfaceBackend createSurface(long windowHandle, BooleanSupplier isIconified) {
+    public GpuSurfaceBackend createSurface(long windowHandle, BooleanSupplier isIconified, boolean dxgi) {
         var render = SDLRender.SDL_CreateRenderer(windowHandle, SDLRender.SDL_GetRenderDriver(0));
         if (render == 0) {
             throw new IllegalStateException(SDLError.SDL_GetError());
@@ -55,6 +54,11 @@ public class SoftDevice implements GpuDeviceBackend {
             private @Nullable SDL_Texture texture;
             private int swapchainHeight;
             private int swapchainWidth;
+
+            @Override
+            public boolean isDXGI() {
+                return false;
+            }
 
             @Override
             public void configure(GpuSurface.Configuration config) throws SurfaceException {
@@ -179,46 +183,36 @@ public class SoftDevice implements GpuDeviceBackend {
     }
 
     @Override
-    public BackendRenderPipeline.Pending compilePipeline(BackendRenderPipeline.CreateInfo pipelineCreateInfo) {
+    public BackendRenderPipeline.Pending compilePipeline(CompiledRenderPipeline.CreateInfo pipelineCreateInfo) {
         return new BackendRenderPipeline.Pending() {
             @Override
             public @Nullable BackendRenderPipeline finishCompile() {
                 try {
-                    if (RenderPipelines.optionalPipelines().stream().anyMatch(x -> x.getLocation().toString().equals(pipelineCreateInfo.name()))) {
-                        return null;
-                    }
-
-                    var pipeline = RenderPipelines.requiredPipelines().stream().filter(x -> x.getLocation().toString().equals(pipelineCreateInfo.name())).findAny().orElse(RenderPipelines.VIGNETTE);
-
                     var elementPos = new Object2IntOpenHashMap<String>();
                     elementPos.defaultReturnValue(-1);
 
-                    if (!pipeline.getVertexFormatBindings().isEmpty() && pipeline.getVertexFormatBindings().getFirst() != null) {
-                        for (var element : pipeline.getVertexFormatBindings().getFirst().getElements()) {
-                            for (var s : pipelineCreateInfo.shaders()) {
-                                for (var in : Objects.requireNonNull(s.module().reflect().inputs())) {
-                                    if (in.name().equals(element.name())) {
-                                        var location = in.location();
-                                        for (var x : pipelineCreateInfo.attribBindings()) {
-                                            if (x.location() == location) {
-                                                elementPos.put(element.name(), x.offset());
-                                                break;
-                                            }
-                                        }
-                                    }
+                    for (var shader : pipelineCreateInfo.shaders()) {
+                        if (shader.type() != ShaderType.VERTEX) {
+                            continue;
+                        }
+                        for (var input : shader.reflect().inputs()) {
+                            for (var x : pipelineCreateInfo.attribBindings()) {
+                                if (input.location() == x.location()) {
+                                    elementPos.put(input.name(), x.offset());
                                 }
                             }
                         }
                     }
 
-                    return new SoftRenderPipeline(pipelineCreateInfo.name(), pipelineCreateInfo.shaders(),
+                    return new SoftRenderPipeline(pipelineCreateInfo.name(),
                             pipelineCreateInfo.vertexBuffers().isEmpty() ? 0 : pipelineCreateInfo.vertexBuffers().getFirst().stride(),
                             elementPos,
                             pipelineCreateInfo.uniforms(),
-                            pipelineCreateInfo.uniforms().stream().collect(Collectors.toMap(BindGroupLayout.UniformDescription::name, Function.identity())),
+                            pipelineCreateInfo.uniforms().stream()
+                                    .collect(Collectors.<CompiledRenderPipeline.CreateInfo.Uniform, String, CompiledRenderPipeline.CreateInfo.Uniform>toMap(
+                                            CompiledRenderPipeline.CreateInfo.Uniform::name, Function.identity())),
                             pipelineCreateInfo.pushConstantsSize(), pipelineCreateInfo.depthStencilState(), pipelineCreateInfo.polygonMode(), pipelineCreateInfo.cull(),
-                            pipelineCreateInfo.colorTargetStates(), pipelineCreateInfo.primitiveTopology(),
-                            pipeline
+                            pipelineCreateInfo.colorTargetStates(), pipelineCreateInfo.primitiveTopology()
                     );
                 } catch (Throwable e) {
                     e.printStackTrace();

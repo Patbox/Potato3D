@@ -39,21 +39,25 @@ public class SoftCommandEncoder implements CommandEncoderBackend {
         SoftTextureView colorTexture = null;
         SoftTextureView depthTexture = null;
 
-        for (var color : descriptor.colorAttachments()) {
-            if (color.clearValue().isPresent()) {
-                ((SoftTexture) color.textureView().texture()).clear(color.textureView().baseMipLevel(), RGBA.fromVector4f(color.clearValue().get()));
+        for (var color : descriptor.attachments()) {
+            if (color.clearValue() != null) {
+                var tex = ((SoftTexture) color.textureView().texture());
+                if (tex.isColorTexture()) {
+                    tex.clear(color.textureView().baseMipLevel(), RGBA.fromVector4f(color.clearValue().color()));
+                }
+                if (tex.isDepthTexture()) {
+                    tex.clear(color.textureView().baseMipLevel(), color.clearValue().depth());
+                }
             }
-            colorTexture = (SoftTextureView) color.textureView();
         }
 
-        if (descriptor.depthAttachment() != null) {
-            if (descriptor.depthAttachment().clearValue().isPresent()) {
-                ((SoftTexture) descriptor.depthAttachment().textureView().texture()).clear(descriptor.depthAttachment().textureView().baseMipLevel(),
-                        descriptor.depthAttachment().clearValue().getAsDouble());
-            }
-            depthTexture = (SoftTextureView) descriptor.depthAttachment().textureView();
+        if (descriptor.attachments().size() >= 1) {
+            colorTexture = (SoftTextureView) descriptor.attachments().getFirst().textureView();
         }
 
+        if (descriptor.attachments().size() >= 2) {
+            depthTexture = (SoftTextureView) descriptor.attachments().get(1).textureView();
+        }
 
         return new SoftRenderPass(this, descriptor.label().get(), colorTexture, depthTexture, descriptor.renderArea());
     }
@@ -75,14 +79,13 @@ public class SoftCommandEncoder implements CommandEncoderBackend {
     }
 
     @Override
-    public void clearColorAndDepthTextures(GpuTexture colorTexture, Vector4fc clearColor, GpuTexture depthTexture, double clearDepth, int regionX, int regionY, int regionWidth, int regionHeight, int mipLevel) {
-        ((SoftTexture) colorTexture).clear(mipLevel, RGBA.fromVector4f(clearColor), regionX, regionY, regionWidth, regionHeight);
-        ((SoftTexture) depthTexture).clear(mipLevel, clearDepth, regionX, regionY, regionWidth, regionHeight);
+    public void clearDepthTexture(GpuTexture depthTexture, double clearDepth) {
+        ((SoftTexture) depthTexture).clear(clearDepth);
     }
 
     @Override
-    public void clearDepthTexture(GpuTexture depthTexture, double clearDepth) {
-        ((SoftTexture) depthTexture).clear(clearDepth);
+    public void clearStencilTexture(GpuTexture stencilTexture, byte clearStencil) {
+
     }
 
     @Override
@@ -185,13 +188,12 @@ public class SoftCommandEncoder implements CommandEncoderBackend {
         }
     }
 
-
     @Override
-    public void copyTextureToBuffer(GpuTexture source, GpuBuffer destination, long offset, Runnable callback, int mipLevel) {
+    public void copyTextureToBuffer(GpuTexture source, GpuBuffer destination, long offset, int mipLevel, int x, int y, int width, int height) {
         var src = ((SoftTexture) source).rgba[mipLevel].data();
         var dest = ((SoftBuffer) destination).data();
-
-        switch (source.getFormat().name().split("_")[0]) {
+// Todo
+        /*switch (source.getFormat().name().split("_")[0]) {
             case "RGBA8" -> {
                 for (int i = 0; i < src.length; i++) {
                     dest.putInt((int) (offset + i * 4), Integer.reverseBytes(src[i]));
@@ -222,14 +224,7 @@ public class SoftCommandEncoder implements CommandEncoderBackend {
                     dest.putFloat((int) (offset + i * 4), srcd[i]);
                 }
             }
-        }
-
-        callback.run();
-    }
-
-    @Override
-    public void copyTextureToBuffer(GpuTexture source, GpuBuffer destination, long offset, Runnable callback, int mipLevel, int x, int y, int width, int height) {
-        callback.run();
+        }*/
     }
 
     @Override

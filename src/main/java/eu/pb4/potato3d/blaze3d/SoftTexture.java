@@ -32,7 +32,14 @@ public class SoftTexture extends BaseGpuTexture {
                 this.texture[i] = this.rgba[i] = new RGBATexture(width >>> i, height >>> i, layerHeight >>> i);
             }
         }
+    }
 
+    public boolean isColorTexture() {
+        return this.rgba.length > 0;
+    }
+
+    public boolean isDepthTexture() {
+        return this.depth.length > 0;
     }
 
     public int getRGBA(int mip, int x, int y) {
